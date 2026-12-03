@@ -85,17 +85,21 @@ function getPageContent<T>(data: T[] | PageResponse<T>): T[] {
 }
 
 async function request<T>(
-  path: string,
-  options: RequestOptions = {},
+    path: string,
+    options: RequestOptions = {},
 ): Promise<T> {
   const { method = "GET", body, auth = true } = options;
+
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
 
   if (auth) {
     const token = await getToken();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
   }
 
   const response = await fetch(`${BASE_URL}${path}`, {
@@ -105,14 +109,32 @@ async function request<T>(
   });
 
   const data = await response.json().catch(() => null);
+
   if (!response.ok) {
-    if (response.status === 401) {
+    const message =
+        data?.message ??
+        data?.mensagem ??
+        data?.error;
+
+    if (response.status === 401 && auth) {
       await clearToken();
-      throw new Error("Sua sessão expirou. Faça login novamente.");
+
+      throw new Error(
+          "Sua sessão expirou. Faça login novamente.",
+      );
     }
-    const message = data?.message ?? data?.mensagem ?? data?.error;
-    throw new Error(message ?? `Erro ${response.status}`);
+
+    if (response.status === 401 && !auth) {
+      throw new Error(
+          message ?? "Não foi possível realizar a solicitação. Verifique os dados e tente novamente.",
+      );
+    }
+
+    throw new Error(
+        message ?? `Erro ${response.status}`,
+    );
   }
+
   return data as T;
 }
 
@@ -125,6 +147,29 @@ export const authService = {
     });
     await saveToken(data.token);
     return data;
+  },
+  async forgotPassword(email: string) {
+    return request("/auth/forgot-password", {
+      method: "POST",
+      body: { email },
+      auth: false,
+    });
+  },
+
+  async resetPassword(
+      email: string,
+      pin: string,
+      newPassword: string
+  ) {
+    return request("/auth/reset-password", {
+      method: "POST",
+      body: {
+        email,
+        pin,
+        newPassword,
+      },
+      auth: false,
+    });
   },
   async register(payload: {
     name: string;
